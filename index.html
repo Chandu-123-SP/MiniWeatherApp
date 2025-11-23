@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini Weather App</title>
+  <style>
+    :root{
+      --bg:#eef2f7; --card:#fff; --accent:#0b74de; --muted:#6b7280;
+      --shadow: 0 6px 18px rgba(16,24,40,0.08);
+      font-family: Inter, Roboto, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial;
+    }
+    html,body{height:100%; margin:0; background:linear-gradient(180deg, #f3f7fb 0%, #eef2f7 100%);}
+    .wrap{min-height:100%; display:flex; align-items:center; justify-content:center; padding:32px;}
+    .card{
+      width:360px; background:var(--card); border-radius:14px; box-shadow:var(--shadow); padding:20px;
+    }
+    header{display:flex; gap:12px; align-items:center; margin-bottom:12px;}
+    header h1{font-size:18px; margin:0;}
+    .controls{display:flex; gap:8px; margin-bottom:12px;}
+    input[type="text"]{
+      flex:1; padding:10px 12px; border-radius:8px; border:1px solid #e6e9ef; outline:none;
+      font-size:14px;
+    }
+    button{
+      background:var(--accent); color:#fff; border:none; padding:10px 12px; border-radius:8px; cursor:pointer;
+      font-weight:600;
+    }
+    button:disabled{opacity:0.6; cursor:not-allowed;}
+    .meta{font-size:13px; color:var(--muted); margin-bottom:12px;}
+    .result{display:none; padding:14px; border-radius:10px; background:linear-gradient(180deg,#ffffff,#fbfdff); text-align:center;}
+    .city{font-size:20px; font-weight:700;}
+    .temp{font-size:48px; margin:6px 0;}
+    .desc{font-size:15px; color:var(--muted);}
+    .extra{display:flex; gap:10px; justify-content:center; margin-top:10px; font-size:13px; color:var(--muted);}
+    .error{display:none; color:#7a0b0b; background:#fff0f0; padding:10px; border-radius:8px; margin-bottom:10px;}
+    .small{font-size:12px; color:var(--muted); margin-top:10px;}
+    .api-key-row{display:flex; gap:8px; margin-bottom:10px;}
+    .linklike{color:var(--accent); text-decoration:underline; cursor:pointer;}
+    .spinner{display:inline-block; width:18px; height:18px; border:3px solid rgba(0,0,0,0.15); border-radius:50%; border-top-color:var(--accent); animation:spin 1s linear infinite; vertical-align:middle;}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    footer{font-size:12px; color:var(--muted); margin-top:14px; text-align:center;}
+    .icon{vertical-align:middle; width:70px; height:70px;}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="main" aria-live="polite">
+      <header>
+        <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 24 24' fill='none' stroke='%230b74de' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'><path d='M3 15h18M8 9h8'/><path d='M12 3v6M12 15v6'/></svg>" alt="" />
+        <h1>Mini Weather</h1>
+      </header>
+
+      <div class="api-key-row">
+        <input id="apikey" type="text" placeholder="Enter OpenWeather API key (saved locally)" />
+        <button id="saveKeyBtn">Save</button>
+      </div>
+
+      <div class="small">Don't commit your API key to GitHub. Save it locally here or create a config file ignored by git.</div>
+
+      <div class="controls" style="margin-top:10px">
+        <input id="cityInput" type="text" placeholder="Search city (e.g., Paris)" aria-label="City name" />
+        <button id="searchBtn">Search</button>
+      </div>
+
+      <div class="meta">Shows temperature (°C) & short weather description. Uses OpenWeatherMap current weather API.</div>
+
+      <div class="error" id="errorBox"></div>
+
+      <div class="result" id="resultCard">
+        <div class="city" id="cityName"></div>
+        <img id="weatherIcon" class="icon" src="" alt="" />
+        <div class="temp" id="tempVal"></div>
+        <div class="desc" id="desc"></div>
+        <div class="extra">
+          <div id="feels">Feels: —</div>
+          <div id="hum">Humidity: —</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px">
+        <button id="example1">Example: London</button>
+        <button id="example2">Example: New York</button>
+      </div>
+
+      <footer>
+        <div style="margin-top:8px">Tip: If you get a 401 error, check your API key. Visit <span class="linklike" id="openOW">OpenWeather FAQ</span>.</div>
+      </footer>
+    </div>
+  </div>
+
+  <script>
+    // ---- Utilities ----
+    const $ = id => document.getElementById(id);
+    const apiKeyInput = $('apikey');
+    const savedKey = localStorage.getItem('ow_api_key');
+    if (savedKey) apiKeyInput.value = savedKey;
+
+    $('saveKeyBtn').addEventListener('click', () => {
+      const v = apiKeyInput.value.trim();
+      if (!v) { alert('Type your API key to save.'); return; }
+      localStorage.setItem('ow_api_key', v);
+      alert('API key saved locally (not uploaded).');
+    });
+
+    $('openOW').addEventListener('click', () => {
+      window.open("https://openweathermap.org/faq#error401', '_blank");
+    });
+
+    const setLoading = (isLoading) => {
+      const btn = $('searchBtn');
+      btn.disabled = isLoading;
+      btn.innerHTML = isLoading ? '<span class="spinner"></span>' : 'Search';
+    };
+
+    function displayError(msg){
+      const err = $('errorBox');
+      err.style.display = 'block';
+      err.textContent = msg;
+      $('resultCard').style.display = 'none';
+    }
+    function clearError(){
+      const err = $('errorBox');
+      err.style.display = 'none';
+      err.textContent = '';
+    }
+
+    // ---- Main fetch ----
+    async function fetchWeather(city){
+      clearError();
+      setLoading(true);
+      const key = localStorage.getItem("ow_api_key") || apiKeyInput.value.trim();
+      try {
+        const url = new URL("https://api.openweathermap.org/data/2.5/weather");
+            const searchParams = url.searchParams;
+            searchParams.set("q", city);          // city name
+            searchParams.set("units", "metric");  // Celsius 
+            searchParams.set("appid", key);       // API key
+            url.searchParams.set('appid', key);
+
+        const resp = await fetch(url.toString());
+        if (resp.status === 401) {
+          // common problem: invalid API key or not activated
+          displayError('Error 401: Invalid API key. Check your key on "https://openweathermap.org/" and ensure it is activated. Do NOT commit the key to GitHub.');
+          setLoading(false);
+          return;
+        }
+        if (resp.status === 404) {
+          displayError('City not found. Check spelling and try again.');
+          setLoading(false);
+          return;
+        }
+        if (!resp.ok) {
+          const txt = await resp.text();
+          displayError('API error: ' + resp.status + ' — ' + txt);
+          setLoading(false);
+          return;
+        }
+        const data = await resp.json();
+        // Show data
+        showResult(data);
+      } catch (err) {
+        displayError('Network or unexpected error: ' + err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function showResult(data){
+      $('resultCard').style.display = 'block';
+      $('cityName').textContent = data.name + (data.sys && data.sys.country ? ', ' + data.sys.country : '');
+      const t = Math.round(data.main.temp);
+      $('tempVal').textContent = t + '°C';
+      $('desc').textContent = data.weather && data.weather[0] && data.weather[0].description
+        ? capitalize(data.weather[0].description) : '';
+      $('feels').textContent = 'Feels: ' + Math.round(data.main.feels_like) + '°C';
+      $('hum').textContent = 'Humidity: ' + data.main.humidity + '%';
+
+      if (data.weather && data.weather[0] && data.weather[0].icon) {
+        const iconCode = data.weather[0].icon;
+        $('weatherIcon').src = "https//openweathermap.org/img/wn/${iconCode}@2x.png";
+        $('weatherIcon').alt = data.weather[0].description;
+      } else {
+        $('weatherIcon').src = '';
+        $('weatherIcon').alt = '';
+      }
+    }
+
+    function capitalize(s){ if(!s) return ''; return s.split(' ').map(w=>w[0].toUpperCase()+w.slice(1)).join(' '); }
+
+    // ---- Events ----
+    $('searchBtn').addEventListener('click', () => {
+      const q = $('cityInput').value.trim();
+      if (!q) { displayError('Please type a city name.'); return; }
+      fetchWeather(q);
+    });
+    $('cityInput').addEventListener('keyup', (e) => {
+      if (e.key === 'Enter') $('searchBtn').click();
+    });
+
+    $('example1').addEventListener('click', () => { $('cityInput').value='London'; $('searchBtn').click(); });
+    $('example2').addEventListener('click', () => { $('cityInput').value='New York'; $('searchBtn').click(); });
+
+    // If page loaded with saved key and a query param ?q=city, optionally auto-search
+    (function initFromUrl(){
+      const params = new URLSearchParams(location.search);
+      const q = params.get('q');
+      if (q) {
+        $('cityInput').value = q;
+        // Auto-run but do not block UI: call after small delay
+        setTimeout(()=>{ $('searchBtn').click(); }, 300);
+      }
+    })();
+  </script>
+</body>
+</html>
